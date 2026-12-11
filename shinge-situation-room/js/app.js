@@ -3484,4 +3484,137 @@ async function loadBauchiBoundaries() {
   }
 // END ELECTION PROJECTION
 
+  // ==========================================
+  // CAMPAIGN REGISTRATION MODULE
+  // ==========================================
+
+  const registrationState = {
+    rows: []
+  };
+
+  async function loadCampaignRegistrations() {
+    const body = document.getElementById('registrationTableBody');
+    const message = document.getElementById('registrationMessage');
+
+    if (!body) return;
+
+    body.innerHTML = '<tr><td colspan="6">Loading...</td></tr>';
+
+    try {
+      const { data, error, count } = await db
+        .from('sr_campaign_registrations')
+        .select('*', { count: 'exact' })
+        .order('submitted_at', { ascending: false });
+
+      if (error) throw error;
+
+      registrationState.rows = data || [];
+
+      document.getElementById('registrationTotal').textContent =
+        count ?? registrationState.rows.length;
+
+      document.getElementById('registrationLgas').textContent =
+        new Set(registrationState.rows.map(r => r.lga).filter(Boolean)).size + '/6';
+
+      renderCampaignRegistrations();
+
+      if (message) message.textContent =
+        'Registration data loaded successfully.';
+
+    } catch (error) {
+      body.innerHTML =
+        '<tr><td colspan="6">Unable to load registrations.</td></tr>';
+
+      if (message) message.textContent = error.message;
+      console.error('Registration error:', error);
+    }
+  }
+
+  function renderCampaignRegistrations() {
+    const body = document.getElementById('registrationTableBody');
+    if (!body) return;
+
+    const search = (
+      document.getElementById('registrationSearch')?.value || ''
+    ).toLowerCase();
+
+    const lga = document.getElementById('registrationLgaFilter')?.value || '';
+
+    const rows = registrationState.rows.filter(r => {
+      const matchesSearch =
+        (r.full_name || '').toLowerCase().includes(search) ||
+        (r.phone_number || '').toLowerCase().includes(search);
+
+      return matchesSearch && (!lga || r.lga === lga);
+    });
+
+    if (!rows.length) {
+      body.innerHTML =
+        '<tr><td colspan="6">No registrations found.</td></tr>';
+      return;
+    }
+
+    body.innerHTML = rows.map(r => `
+      <tr>
+        <td>${escapeRegistrationHTML(r.full_name)}</td>
+        <td>${escapeRegistrationHTML(r.phone_number)}</td>
+        <td>${escapeRegistrationHTML(r.lga)}</td>
+        <td>${escapeRegistrationHTML(r.ward)}</td>
+        <td>${escapeRegistrationHTML(r.registration_type)}</td>
+        <td>${r.submitted_at ? new Date(r.submitted_at).toLocaleDateString() : ''}</td>
+      </tr>
+    `).join('');
+  }
+
+  function escapeRegistrationHTML(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    })[char]);
+  }
+
+  document.getElementById('registrationSearch')
+    ?.addEventListener('input', renderCampaignRegistrations);
+
+  document.getElementById('registrationLgaFilter')
+    ?.addEventListener('change', renderCampaignRegistrations);
+
+  document.getElementById('registrationExport')
+    ?.addEventListener('click', function () {
+      const headers = [
+        'Name', 'Phone', 'Email', 'State', 'LGA',
+        'Ward', 'Polling Unit', 'Registration Type'
+      ];
+
+      const rows = registrationState.rows.map(r => [
+        r.full_name, r.phone_number, r.email_address, r.state,
+        r.lga, r.ward, r.polling_unit, r.registration_type
+      ]);
+
+      const csv = [headers, ...rows].map(row =>
+        row.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')
+      ).join('\r\n');
+
+      const blob = new Blob(['\uFEFF' + csv], {
+        type: 'text/csv;charset=utf-8;'
+      });
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Shinge-Campaign-Registrations.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+  document.querySelectorAll('[data-tab="registrations"]')
+    .forEach(button => {
+      button.addEventListener('click', loadCampaignRegistrations);
+    });
+
+  // END CAMPAIGN REGISTRATION MODULE
+
 })();
